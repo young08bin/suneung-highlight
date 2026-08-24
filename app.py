@@ -1,42 +1,668 @@
 import streamlit as st
-import pymupdf
+import pymupdf as fitz
 import re
-import io
-import csv
+from collections import OrderedDict
 
 
 # =========================================================
-# 기본 설정
+# 페이지 설정
 # =========================================================
 
 st.set_page_config(
-    page_title="수능 영어 어휘 추출기",
-    page_icon="📚",
-    layout="wide"
-)
-
-st.title("📚 수능 영어 어휘 추출기")
-st.caption(
-    "Highlight된 단어·구문과 필요한 경우 해당 문장을 추출합니다."
+    page_title="PDF 주석 영단어 추출기",
+    page_icon="O",
+    layout="wide",
+    initial_sidebar_state="collapsed",
 )
 
 
 # =========================================================
-# 텍스트 정리
+# UI 디자인
+# =========================================================
+
+st.html("""
+<style>
+
+:root {
+    --bg: #080b11;
+    --surface: #0d1119;
+    --surface-2: #111722;
+    --line: rgba(255,255,255,0.075);
+    --line-strong: rgba(255,255,255,0.13);
+
+    --text: #f3f6fb;
+    --text-soft: #b4bdca;
+    --text-muted: #737e8d;
+
+    --accent: #8cbcff;
+    --accent-2: #55b7ff;
+    --success: #81d8bc;
+}
+
+
+/* 전체 화면 */
+
+.stApp {
+    background:
+        radial-gradient(
+            circle at 50% -15%,
+            rgba(74, 132, 214, 0.10),
+            transparent 35%
+        ),
+        #080b11;
+}
+
+.block-container {
+    max-width: 1180px;
+    padding-top: 42px;
+    padding-bottom: 70px;
+}
+
+
+/* 글꼴 */
+
+html,
+body,
+[class*="css"] {
+    font-family:
+        Inter,
+        "Pretendard",
+        "Noto Sans KR",
+        -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
+}
+
+p,
+label,
+span {
+    color: var(--text-soft);
+}
+
+
+/* =========================================================
+   HEADER
+   ========================================================= */
+
+.orbit-brand {
+    color: #9ab5d8;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.20em;
+    margin-bottom: 5px;
+}
+
+.orbit-title {
+    color: var(--text);
+    font-size: 30px;
+    line-height: 1.15;
+    font-weight: 750;
+    letter-spacing: -0.045em;
+}
+
+.orbit-description {
+    color: var(--text-muted);
+    font-size: 13px;
+    margin-top: 9px;
+    margin-bottom: 38px;
+}
+
+
+/* =========================================================
+   SECTION
+   ========================================================= */
+
+.section-label {
+    color: #6f7c8d;
+    font-size: 10px;
+    font-weight: 750;
+    letter-spacing: 0.16em;
+    margin-bottom: 10px;
+}
+
+
+/* =========================================================
+   INPUT CARD
+   ========================================================= */
+
+.input-card {
+    background: rgba(13,17,25,0.92);
+
+    border: 1px solid var(--line);
+    border-radius: 16px;
+
+    padding: 24px;
+
+    box-shadow:
+        0 14px 40px rgba(0,0,0,0.16);
+}
+
+.input-title {
+    color: var(--text);
+    font-size: 16px;
+    font-weight: 650;
+    margin-bottom: 5px;
+}
+
+.input-description {
+    color: var(--text-muted);
+    font-size: 12px;
+    margin-bottom: 18px;
+}
+
+
+/* =========================================================
+   FILE UPLOADER
+   ========================================================= */
+
+[data-testid="stFileUploader"] {
+    background: #0b0f16;
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 12px;
+    padding: 14px;
+}
+
+
+/* =========================================================
+   BUTTON
+   ========================================================= */
+
+.stButton > button {
+    width: 100%;
+    min-height: 50px;
+
+    border-radius: 11px;
+
+    border: 1px solid rgba(135,188,255,0.35);
+
+    background:
+        linear-gradient(
+            180deg,
+            rgba(80,140,210,0.24),
+            rgba(55,100,158,0.20)
+        );
+
+    color: #edf5ff !important;
+
+    font-size: 13px;
+    font-weight: 700;
+
+    transition:
+        background 0.18s ease,
+        border 0.18s ease,
+        transform 0.18s ease;
+}
+
+.stButton > button:hover {
+    background:
+        linear-gradient(
+            180deg,
+            rgba(98,162,236,0.32),
+            rgba(62,109,168,0.28)
+        );
+
+    border-color:
+        rgba(145,200,255,0.58);
+
+    transform: translateY(-1px);
+}
+
+
+/* =========================================================
+   DOWNLOAD BUTTON
+   ========================================================= */
+
+.stDownloadButton > button {
+    width: 100%;
+    min-height: 46px;
+
+    background: #0d121b;
+
+    border: 1px solid var(--line);
+
+    border-radius: 10px;
+
+    color: #d9e1eb !important;
+
+    font-size: 12px;
+    font-weight: 650;
+}
+
+.stDownloadButton > button:hover {
+    background: #121924;
+    border-color: var(--line-strong);
+}
+
+
+/* =========================================================
+   METRIC
+   ========================================================= */
+
+[data-testid="stMetric"] {
+    background: #0d1119;
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    padding: 15px;
+}
+
+[data-testid="stMetricLabel"] {
+    color: var(--text-muted) !important;
+}
+
+[data-testid="stMetricValue"] {
+    color: var(--text) !important;
+}
+
+
+/* =========================================================
+   SELECTBOX
+   ========================================================= */
+
+[data-baseweb="select"] > div {
+    background: #0d121b !important;
+    border-color: var(--line-strong) !important;
+    border-radius: 10px !important;
+    color: var(--text) !important;
+}
+
+
+/* =========================================================
+   EXPANDER
+   ========================================================= */
+
+[data-testid="stExpander"] {
+    background: #0d1119 !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 11px !important;
+    margin-bottom: 7px;
+}
+
+
+/* =========================================================
+   CODE
+   ========================================================= */
+
+code {
+    background: #111824 !important;
+    color: #9bc9ff !important;
+    border: 1px solid rgba(140,188,255,0.10);
+    border-radius: 5px;
+}
+
+
+/* =========================================================
+   STATUS
+   ========================================================= */
+
+.status-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    background: #0d1119;
+
+    border: 1px solid var(--line);
+
+    border-radius: 13px;
+
+    padding: 16px 18px;
+
+    margin: 20px 0 24px 0;
+}
+
+.status-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.status-dot {
+    width: 7px;
+    height: 7px;
+
+    border-radius: 50%;
+
+    background: var(--success);
+
+    box-shadow:
+        0 0 10px rgba(129,216,188,0.45);
+}
+
+.status-text {
+    color: #c4ceda;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.status-code {
+    color: #667486;
+
+    font-family:
+        "SFMono-Regular",
+        Consolas,
+        monospace;
+
+    font-size: 10px;
+    letter-spacing: 0.06em;
+}
+
+
+/* =========================================================
+   RESULT HEADER
+   ========================================================= */
+
+.result-header {
+    margin-top: 40px;
+    margin-bottom: 18px;
+}
+
+.result-title {
+    color: var(--text);
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+}
+
+.result-subtitle {
+    color: var(--text-muted);
+    font-size: 11px;
+    margin-top: 4px;
+}
+
+
+/* =========================================================
+   FOOTER
+   ========================================================= */
+
+.footer {
+    margin-top: 60px;
+    padding-top: 18px;
+
+    border-top: 1px solid var(--line);
+
+    color: #465260;
+
+    text-align: center;
+
+    font-size: 9px;
+    letter-spacing: 0.16em;
+}
+
+
+/* =========================================================
+   DIVIDER
+   ========================================================= */
+
+hr {
+    border-color: var(--line) !important;
+}
+
+
+/* =========================================================
+   SCROLLBAR
+   ========================================================= */
+
+::-webkit-scrollbar {
+    width: 7px;
+}
+
+::-webkit-scrollbar-track {
+    background: #080b11;
+}
+
+::-webkit-scrollbar-thumb {
+    background: #293341;
+    border-radius: 10px;
+}
+
+</style>
+""")
+
+
+# =========================================================
+# 텍스트 유틸리티
 # =========================================================
 
 def normalize_text(text):
     if not text:
         return ""
 
-    text = text.replace("\n", " ")
+    text = text.replace("\u00a0", " ")
     text = re.sub(r"\s+", " ", text)
 
     return text.strip()
 
 
+def normalize_key(text):
+    text = normalize_text(text).lower()
+    text = re.sub(r"[^\w\s'-]", "", text)
+
+    return text
+
+
 # =========================================================
-# 문장 분리
+# 색상 처리
+# =========================================================
+
+def normalize_color(color):
+    """
+    PDF의 색상값을 0~1 범위 RGB로 변환.
+    """
+    if not color:
+        return None
+
+    try:
+        values = tuple(
+            float(x)
+            for x in color[:3]
+        )
+
+        if len(values) != 3:
+            return None
+
+        if max(values) > 1:
+            values = tuple(
+                value / 255
+                for value in values
+            )
+
+        return values
+
+    except Exception:
+        return None
+
+
+def color_distance(color1, color2):
+    """
+    두 RGB 색상의 거리.
+    """
+    if color1 is None or color2 is None:
+        return 999.0
+
+    return (
+        sum(
+            (a - b) ** 2
+            for a, b in zip(
+                color1,
+                color2
+            )
+        )
+        ** 0.5
+    )
+
+
+def get_annotation_color(annotation):
+    """
+    Highlight annotation의 stroke 색상.
+    """
+    try:
+        colors = annotation.colors
+
+        if not colors:
+            return None
+
+        color = colors.get("stroke")
+
+        return normalize_color(color)
+
+    except Exception:
+        return None
+
+
+def color_name_from_rgb(color):
+    """
+    RGB를 사람이 알아보기 쉬운 색상명으로 변환.
+    정확한 색상명보다는 UI 표시용.
+    """
+
+    if color is None:
+        return "색상 정보 없음"
+
+    r, g, b = color
+
+    if r > 0.75 and g > 0.75 and b < 0.55:
+        return "노란색"
+
+    if r < 0.55 and g > 0.70 and b < 0.65:
+        return "초록색"
+
+    if r < 0.55 and g > 0.65 and b > 0.70:
+        return "청록색"
+
+    if r < 0.55 and g < 0.70 and b > 0.70:
+        return "파란색"
+
+    if r > 0.75 and g < 0.65 and b > 0.70:
+        return "분홍색"
+
+    if r > 0.80 and g > 0.45 and b < 0.40:
+        return "주황색"
+
+    if r > 0.60 and g < 0.60 and b > 0.60:
+        return "보라색"
+
+    return "기타"
+
+
+# =========================================================
+# PDF 텍스트
+# =========================================================
+
+def get_page_words(page):
+
+    words = page.get_text(
+        "words",
+        sort=True
+    )
+
+    return sorted(
+        words,
+        key=lambda word: (
+            word[5],
+            word[6],
+            word[7]
+        )
+    )
+
+
+def word_center_inside(word, rect):
+    """
+    단어 중심점이 Highlight 영역 안에 있는지.
+    """
+
+    center_x = (
+        word[0] + word[2]
+    ) / 2
+
+    center_y = (
+        word[1] + word[3]
+    ) / 2
+
+    return (
+        rect.x0 - 1 <= center_x <= rect.x1 + 1
+        and
+        rect.y0 - 1 <= center_y <= rect.y1 + 1
+    )
+
+
+def get_highlighted_words(page, annotation):
+
+    rect = annotation.rect
+
+    words = get_page_words(page)
+
+    selected = [
+        word
+        for word in words
+        if word_center_inside(
+            word,
+            rect
+        )
+    ]
+
+    return selected
+
+
+def reconstruct_words(words):
+
+    if not words:
+        return ""
+
+    words = sorted(
+        words,
+        key=lambda word: (
+            word[1],
+            word[0]
+        )
+    )
+
+    return normalize_text(
+        " ".join(
+            word[4]
+            for word in words
+        )
+    )
+
+
+def extract_highlight_text(
+    page,
+    annotation
+):
+
+    words = get_highlighted_words(
+        page,
+        annotation
+    )
+
+    if not words:
+        return ""
+
+    return reconstruct_words(
+        words
+    )
+
+
+def get_annotation_content(annotation):
+
+    try:
+
+        content = annotation.info.get(
+            "content",
+            ""
+        )
+
+        return normalize_text(
+            content
+        )
+
+    except Exception:
+
+        return ""
+
+
+# =========================================================
+# 문장 판단
 # =========================================================
 
 def split_sentences(text):
@@ -46,265 +672,15 @@ def split_sentences(text):
     if not text:
         return []
 
-    # 영어 문장 종결부호를 기준으로 분리
-    sentences = re.split(
-        r'(?<=[.!?])\s+(?=[A-Z"\'])',
-        text
-    )
-
     return [
-        normalize_text(x)
-        for x in sentences
-        if normalize_text(x)
+        normalize_text(part)
+        for part in re.split(
+            r'(?<=[.!?])\s+(?=[A-Z"\'])',
+            text
+        )
+        if normalize_text(part)
     ]
 
-
-# =========================================================
-# Highlight 텍스트 추출
-# =========================================================
-
-def extract_highlight_text(page, annot):
-
-    rect = annot.rect
-
-    words = page.get_text(
-        "words",
-        sort=True
-    )
-
-    selected = []
-
-    for word in words:
-
-        word_rect = pymupdf.Rect(
-            word[0],
-            word[1],
-            word[2],
-            word[3]
-        )
-
-        if word_rect.is_empty:
-            continue
-
-        intersection = rect & word_rect
-
-        if intersection.is_empty:
-            continue
-
-        word_area = (
-            word_rect.width *
-            word_rect.height
-        )
-
-        if word_area <= 0:
-            continue
-
-        overlap_area = (
-            intersection.width *
-            intersection.height
-        )
-
-        overlap_ratio = (
-            overlap_area /
-            word_area
-        )
-
-        # Highlight가 단어의 일정 부분 이상을 덮으면 포함
-        if overlap_ratio >= 0.15:
-
-            selected.append(word)
-
-    if not selected:
-        return ""
-
-    # 위 → 아래 → 왼쪽 → 오른쪽
-    selected.sort(
-        key=lambda x: (
-            round(x[1], 1),
-            round(x[0], 1)
-        )
-    )
-
-    # 중복 제거
-    result = []
-    seen = set()
-
-    for word in selected:
-
-        key = (
-            round(word[0], 2),
-            round(word[1], 2),
-            round(word[2], 2),
-            round(word[3], 2),
-            word[4]
-        )
-
-        if key in seen:
-            continue
-
-        seen.add(key)
-        result.append(word)
-
-    # Highlight가 여러 줄이어도 하나의 표현으로 연결
-    text = " ".join(
-        word[4]
-        for word in result
-    )
-
-    return normalize_text(text)
-
-
-# =========================================================
-# Annotation 자체의 텍스트
-# =========================================================
-
-def get_annotation_content(annot):
-
-    try:
-        return normalize_text(
-            annot.info.get(
-                "content",
-                ""
-            )
-        )
-    except:
-        return ""
-
-
-# =========================================================
-# Highlight가 들어있는 텍스트 블록 찾기
-# =========================================================
-
-def get_text_block_for_highlight(page, annot):
-
-    rect = annot.rect
-
-    blocks = page.get_text(
-        "blocks"
-    )
-
-    candidates = []
-
-    for block in blocks:
-
-        if len(block) < 5:
-            continue
-
-        x0, y0, x1, y1, text = block[:5]
-
-        block_rect = pymupdf.Rect(
-            x0,
-            y0,
-            x1,
-            y1
-        )
-
-        intersection = (
-            rect & block_rect
-        )
-
-        if intersection.is_empty:
-            continue
-
-        area = (
-            block_rect.width *
-            block_rect.height
-        )
-
-        if area <= 0:
-            continue
-
-        overlap = (
-            intersection.width *
-            intersection.height
-        )
-
-        ratio = overlap / area
-
-        candidates.append(
-            (
-                ratio,
-                normalize_text(text)
-            )
-        )
-
-    if not candidates:
-        return ""
-
-    # Highlight와 가장 관련이 높은 블록
-    candidates.sort(
-        reverse=True
-    )
-
-    return candidates[0][1]
-
-
-# =========================================================
-# 실제 문장인지 판단
-# =========================================================
-
-def find_sentence_in_block(
-    block_text,
-    expression
-):
-
-    block_text = normalize_text(
-        block_text
-    )
-
-    expression = normalize_text(
-        expression
-    )
-
-    if not block_text or not expression:
-        return ""
-
-    sentences = split_sentences(
-        block_text
-    )
-
-    if not sentences:
-        return ""
-
-    expression_lower = (
-        expression.lower()
-    )
-
-    # Highlight 전체가 들어간 문장
-    for sentence in sentences:
-
-        if (
-            expression_lower
-            in sentence.lower()
-        ):
-
-            return sentence
-
-    # 단일 단어인 경우
-    # 단어 경계를 고려해서 검색
-    if len(expression.split()) == 1:
-
-        pattern = (
-            r'\b'
-            + re.escape(expression_lower)
-            + r'\b'
-        )
-
-        for sentence in sentences:
-
-            if re.search(
-                pattern,
-                sentence.lower()
-            ):
-
-                return sentence
-
-    return ""
-
-
-# =========================================================
-# 문장 여부 추가 판단
-# =========================================================
 
 def looks_like_sentence(text):
 
@@ -315,23 +691,34 @@ def looks_like_sentence(text):
 
     words = text.split()
 
-    # 너무 짧은 경우
+    # 너무 짧으면 문장 아님
     if len(words) < 4:
         return False
 
-    # 문장 종결 부호
+    # 선지 번호나 선택지 표시
+    if re.match(
+        r"^(?:"
+        r"[A-Ea-e][.)]"
+        r"|[\(\[]?[1-9][.)\]]?"
+        r"|[①②③④⑤]"
+        r")\s*",
+        text
+    ):
+        return False
+
+    # 문장 종결부호
     if re.search(
-        r'[.!?]["\']?$',
+        r"[.!?][\"']?$",
         text
     ):
         return True
 
-    # 주어 + 동사처럼 보이는 경우를 일부 허용
-    common_verbs = {
+    # 긴 문장에서 동사 포함 여부
+    verbs = {
         "is", "are", "was", "were",
         "be", "been", "being",
         "has", "have", "had",
-        "do", "does", "did",
+        "does", "do", "did",
         "can", "could",
         "will", "would",
         "may", "might",
@@ -339,40 +726,149 @@ def looks_like_sentence(text):
         "shows", "show",
         "means", "mean",
         "makes", "make",
-        "causes", "cause",
         "allows", "allow",
-        "requires", "require"
+        "requires", "require",
+        "provides", "provide",
+        "increases", "increase",
+        "decreases", "decrease"
     }
 
-    lower_words = [
-        w.lower().strip(
+    cleaned = [
+        word.lower().strip(
             ".,!?;:"
         )
-        for w in words
+        for word in words
     ]
 
-    for verb in common_verbs:
+    return (
+        len(words) >= 7
+        and
+        any(
+            verb in cleaned
+            for verb in verbs
+        )
+    )
 
-        if verb in lower_words:
-            return True
 
-    return False
+def find_context_sentence(
+    page,
+    annotation
+):
+
+    highlighted_words = (
+        get_highlighted_words(
+            page,
+            annotation
+        )
+    )
+
+    if not highlighted_words:
+        return ""
+
+    all_words = get_page_words(page)
+
+    target_block = highlighted_words[0][5]
+    target_line = highlighted_words[0][6]
+
+    line_words = [
+        word
+        for word in all_words
+        if word[5] == target_block
+        and word[6] == target_line
+    ]
+
+    if not line_words:
+        return ""
+
+    line_text = reconstruct_words(
+        line_words
+    )
+
+    if not line_text:
+        return ""
+
+    highlighted_text = reconstruct_words(
+        highlighted_words
+    )
+
+    sentences = split_sentences(
+        line_text
+    )
+
+    # 줄 전체가 하나의 문장
+    if len(sentences) == 1:
+
+        candidate = sentences[0]
+
+        if looks_like_sentence(
+            candidate
+        ):
+            return candidate
+
+        return ""
+
+    # 여러 문장이 한 줄에 있는 경우
+    target_tokens = set(
+        normalize_key(
+            highlighted_text
+        ).split()
+    )
+
+    best_sentence = ""
+    best_score = 0
+
+    for sentence in sentences:
+
+        sentence_tokens = set(
+            normalize_key(
+                sentence
+            ).split()
+        )
+
+        score = len(
+            target_tokens
+            &
+            sentence_tokens
+        )
+
+        if score > best_score:
+            best_score = score
+            best_sentence = sentence
+
+    if (
+        best_sentence
+        and
+        looks_like_sentence(
+            best_sentence
+        )
+    ):
+        return best_sentence
+
+    return ""
 
 
 # =========================================================
 # PDF 분석
 # =========================================================
 
-def analyze_pdf(pdf_bytes):
+def analyze_pdf(
+    pdf_bytes,
+    selected_color
+):
 
-    doc = pymupdf.open(
+    doc = fitz.open(
         stream=pdf_bytes,
         filetype="pdf"
     )
 
     results = []
 
+    annotation_counts = {}
+
+    discovered_colors = {}
+
     total_highlights = 0
+    color_matched_highlights = 0
 
     for page_number, page in enumerate(
         doc,
@@ -384,18 +880,70 @@ def analyze_pdf(pdf_bytes):
         if annotations is None:
             continue
 
-        for annotation_index, annot in enumerate(
+        for annotation_index, annotation in enumerate(
             annotations
         ):
 
-            # Highlight만 사용
-            if (
-                annot.type[1].lower()
-                != "highlight"
-            ):
+            annotation_type = (
+                annotation.type
+            )
+
+            if not annotation_type:
+                continue
+
+            type_name = annotation_type[1]
+
+            annotation_counts[type_name] = (
+                annotation_counts.get(
+                    type_name,
+                    0
+                ) + 1
+            )
+
+            # Highlight만 대상으로 한다.
+            if type_name.lower() != "highlight":
                 continue
 
             total_highlights += 1
+
+            annotation_color = (
+                get_annotation_color(
+                    annotation
+                )
+            )
+
+            color_label = (
+                color_name_from_rgb(
+                    annotation_color
+                )
+            )
+
+            if annotation_color is not None:
+
+                discovered_colors[
+                    color_label
+                ] = (
+                    discovered_colors.get(
+                        color_label,
+                        0
+                    ) + 1
+                )
+
+            # -------------------------------------------------
+            # 선택한 색상만 통과
+            # -------------------------------------------------
+
+            if annotation_color is None:
+                continue
+
+            # 선택 색상과의 RGB 거리
+            if color_distance(
+                annotation_color,
+                selected_color
+            ) > 0.45:
+                continue
+
+            color_matched_highlights += 1
 
             # -------------------------------------------------
             # Highlight 텍스트
@@ -404,16 +952,15 @@ def analyze_pdf(pdf_bytes):
             expression = (
                 extract_highlight_text(
                     page,
-                    annot
+                    annotation
                 )
             )
 
-            # 실패하면 annotation content
             if not expression:
 
                 expression = (
                     get_annotation_content(
-                        annot
+                        annotation
                     )
                 )
 
@@ -421,442 +968,744 @@ def analyze_pdf(pdf_bytes):
                 expression
             )
 
-            # -------------------------------------------------
-            # Highlight가 속한 텍스트 블록
-            # -------------------------------------------------
-
-            block_text = (
-                get_text_block_for_highlight(
-                    page,
-                    annot
-                )
-            )
+            if not expression:
+                continue
 
             # -------------------------------------------------
-            # 해당 Highlight가 들어간 문장
+            # 해당 문장
             # -------------------------------------------------
 
             sentence = (
-                find_sentence_in_block(
-                    block_text,
-                    expression
+                find_context_sentence(
+                    page,
+                    annotation
                 )
             )
 
-            # 문장이라고 보기 어려우면
-            # 문맥을 억지로 넣지 않는다.
-            if sentence and not looks_like_sentence(
-                sentence
-            ):
-                sentence = ""
-
-            # -------------------------------------------------
-            # 결과 저장
-            # -------------------------------------------------
-
-            results.append({
-
-                "page":
-                    page_number,
-
-                "highlight":
-                    expression,
-
-                "sentence":
-                    sentence,
-
-                "block":
-                    block_text,
-
-                "annotation_index":
-                    annotation_index
-            })
+            results.append(
+                {
+                    "page": page_number,
+                    "highlight": expression,
+                    "sentence": sentence,
+                    "annotation_index": annotation_index,
+                    "color": annotation_color,
+                    "color_name": color_label,
+                }
+            )
 
     doc.close()
 
     return (
         results,
-        total_highlights
+        annotation_counts,
+        discovered_colors,
+        total_highlights,
+        color_matched_highlights,
+    )
+
+
+def remove_duplicates(results):
+
+    unique = OrderedDict()
+
+    for item in results:
+
+        key = normalize_key(
+            item["highlight"]
+        )
+
+        if not key:
+            continue
+
+        if key not in unique:
+            unique[key] = item
+
+    return list(
+        unique.values()
     )
 
 
 # =========================================================
-# 중복 제거
+# 색상 탐색
 # =========================================================
 
-def remove_duplicates(results):
+def discover_pdf_colors(pdf_bytes):
 
-    seen = set()
+    doc = fitz.open(
+        stream=pdf_bytes,
+        filetype="pdf"
+    )
 
-    unique = []
+    colors = {}
 
-    for item in results:
+    for page in doc:
 
-        expression = normalize_text(
-            item["highlight"]
-        )
+        annotations = page.annots()
 
-        if not expression:
+        if annotations is None:
             continue
 
-        key = expression.lower()
+        for annotation in annotations:
 
-        if key in seen:
-            continue
+            if (
+                not annotation.type
+                or
+                annotation.type[1].lower()
+                != "highlight"
+            ):
+                continue
 
-        seen.add(key)
+            color = get_annotation_color(
+                annotation
+            )
 
-        unique.append(item)
+            if color is None:
+                continue
 
-    return unique
+            # 소수점 차이로 같은 색상이
+            # 여러 개로 표시되는 것을 방지
+            normalized = tuple(
+                round(value, 2)
+                for value in color
+            )
+
+            label = color_name_from_rgb(
+                normalized
+            )
+
+            if label not in colors:
+                colors[label] = {
+                    "rgb": normalized,
+                    "count": 0
+                }
+
+            colors[label]["count"] += 1
+
+    doc.close()
+
+    return colors
 
 
 # =========================================================
-# AI 분석용 TXT
+# AI / QUIZLET EXPORT
 # =========================================================
 
 def create_ai_text(results):
 
-    output = []
+    lines = []
 
-    output.append(
+    lines.append(
         "수능 영어 어휘·구문 AI 분석 자료"
     )
 
-    output.append(
-        "=" * 60
+    lines.append("=" * 60)
+    lines.append("")
+
+    lines.append(
+        "분석 규칙:"
     )
 
-    output.append("")
-
-    output.append(
-        "Highlight된 항목만 분석할 것."
+    lines.append(
+        "1. Highlight된 항목만 분석한다."
     )
 
-    output.append(
-        "문장이 제공된 경우 문맥상의 의미를 우선할 것."
+    lines.append(
+        "2. 해당 문장이 제공된 경우 문맥상의 의미를 우선한다."
     )
 
-    output.append(
-        "문장이 제공되지 않은 경우 Highlight 자체의 "
-        "대표적인 수능 의미를 제시할 것."
+    lines.append(
+        "3. 구문·숙어·동사구는 전체 표현을 우선한다."
     )
 
-    output.append("")
+    lines.append(
+        "4. 문장이 없으면 Highlight 자체의 의미를 분석한다."
+    )
 
-    for i, item in enumerate(
+    lines.append("")
+
+    for index, item in enumerate(
         results,
         start=1
     ):
 
-        output.append(
-            f"[{i}]"
+        lines.append(
+            f"[{index}]"
         )
 
-        output.append(
-            f"페이지: {item['page']}"
-        )
-
-        output.append(
+        lines.append(
             f"Highlight: {item['highlight']}"
+        )
+
+        lines.append(
+            f"페이지: {item['page']}"
         )
 
         if item["sentence"]:
 
-            output.append(
+            lines.append(
                 f"해당 문장: {item['sentence']}"
             )
 
         else:
 
-            output.append(
+            lines.append(
                 "해당 문장: 없음"
             )
 
-        output.append("")
+        lines.append("")
 
-        output.append(
-            "-" * 60
-        )
+        lines.append("-" * 60)
 
-        output.append("")
-
-    return "\n".join(output)
-
-
-# =========================================================
-# Quizlet 후보
-# =========================================================
-
-def create_quizlet_candidate(
-    results
-):
-
-    output = []
-
-    seen = set()
-
-    for item in results:
-
-        expression = normalize_text(
-            item["highlight"]
-        )
-
-        if not expression:
-            continue
-
-        key = expression.lower()
-
-        if key in seen:
-            continue
-
-        seen.add(key)
-
-        output.append(
-            expression + "\t"
-        )
+        lines.append("")
 
     return "\n".join(
-        output
+        lines
+    )
+
+
+def create_quizlet_template(results):
+
+    return "\n".join(
+        item["highlight"] + "\t"
+        for item in results
     )
 
 
 # =========================================================
-# CSV
+# HEADER
 # =========================================================
 
-def create_csv(results):
+st.html("""
+<div>
 
-    output = io.StringIO()
+    <div class="orbit-brand">
+        ORBIT / INTELLIGENCE
+    </div>
 
-    writer = csv.writer(
-        output,
-        lineterminator="\n"
-    )
+    <div class="orbit-title">
+        PDF 주석 영단어 추출기
+    </div>
 
-    writer.writerow([
-        "번호",
-        "페이지",
-        "Highlight",
-        "해당 문장"
-    ])
+</div>
 
-    for i, item in enumerate(
-        results,
-        start=1
-    ):
-
-        writer.writerow([
-            i,
-            item["page"],
-            item["highlight"],
-            item["sentence"]
-        ])
-
-    return output.getvalue()
+<div class="orbit-description">
+    PDF Highlight Extraction · Context Detection · Vocabulary Preparation
+</div>
+""")
 
 
 # =========================================================
-# Streamlit UI
+# 업로드
 # =========================================================
+
+st.html("""
+<div class="input-card">
+
+    <div class="section-label">
+        DOCUMENT INPUT
+    </div>
+
+    <div class="input-title">
+        영어 지문 PDF를 업로드하세요
+    </div>
+
+    <div class="input-description">
+        PDF 내부의 Highlight annotation을 분석하여
+        표시된 단어와 필요한 문장을 추출합니다.
+    </div>
+
+</div>
+""")
+
 
 uploaded_file = st.file_uploader(
-    "PDF 파일을 업로드하세요.",
-    type=["pdf"]
+    "PDF 파일",
+    type=["pdf"],
+    label_visibility="collapsed"
 )
 
 
-if uploaded_file is not None:
+if uploaded_file is None:
 
-    pdf_bytes = (
-        uploaded_file.getvalue()
-    )
+    st.html("""
+    <div class="status-box">
 
-    size_mb = (
-        len(pdf_bytes)
-        / 1024
-        / 1024
-    )
+        <div class="status-left">
 
-    st.info(
-        f"파일: {uploaded_file.name} "
-        f"| 크기: {size_mb:.2f} MB"
-    )
+            <div class="status-dot"></div>
 
-    if st.button(
-        "🚀 Highlight 전체 분석",
-        type="primary"
-    ):
+            <div class="status-text">
+                분석 시스템 준비 완료
+            </div>
 
-        try:
+        </div>
 
-            with st.spinner(
-                "PDF 전체를 분석하는 중입니다..."
-            ):
+        <div class="status-code">
+            WAITING FOR INPUT
+        </div>
 
-                results, total = (
-                    analyze_pdf(
-                        pdf_bytes
-                    )
-                )
+    </div>
+    """)
 
-                unique = (
-                    remove_duplicates(
-                        results
-                    )
-                )
-
-                st.session_state.results = (
-                    unique
-                )
-
-                st.session_state.total = (
-                    total
-                )
-
-        except Exception as e:
-
-            st.error(
-                f"분석 중 오류가 발생했습니다:\n\n{e}"
-            )
-
-            st.stop()
+    st.stop()
 
 
 # =========================================================
-# 결과 출력
+# 파일 정보
+# =========================================================
+
+pdf_bytes = uploaded_file.getvalue()
+
+file_size_mb = (
+    len(pdf_bytes)
+    / 1024
+    / 1024
+)
+
+try:
+
+    temp_doc = fitz.open(
+        stream=pdf_bytes,
+        filetype="pdf"
+    )
+
+    page_count = len(temp_doc)
+
+    temp_doc.close()
+
+except Exception as error:
+
+    st.error(
+        f"PDF를 열 수 없습니다: {error}"
+    )
+
+    st.stop()
+
+
+st.html(f"""
+<div class="status-box">
+
+    <div class="status-left">
+
+        <div class="status-dot"></div>
+
+        <div class="status-text">
+            {uploaded_file.name}
+        </div>
+
+    </div>
+
+    <div class="status-code">
+        {page_count:,} PAGES · {file_size_mb:.2f} MB
+    </div>
+
+</div>
+""")
+
+
+# =========================================================
+# 색상 자동 탐색
+# =========================================================
+
+with st.spinner(
+    "PDF에서 Highlight 색상을 확인하는 중..."
+):
+
+    discovered_colors = (
+        discover_pdf_colors(
+            pdf_bytes
+        )
+    )
+
+
+st.markdown(
+    "#### 추출할 Highlight 색상"
+)
+
+st.caption(
+    "PDF에서 실제로 발견된 Highlight 색상만 표시합니다."
+)
+
+
+if discovered_colors:
+
+    color_options = list(
+        discovered_colors.keys()
+    )
+
+    # 첫 번째 색상을 기본값
+    default_color_index = 0
+
+    selected_color_name = st.selectbox(
+        "Highlight 색상",
+        color_options,
+        index=default_color_index,
+        label_visibility="collapsed"
+    )
+
+    selected_color = (
+        discovered_colors[
+            selected_color_name
+        ]["rgb"]
+    )
+
+    selected_count = (
+        discovered_colors[
+            selected_color_name
+        ]["count"]
+    )
+
+    st.caption(
+        f"선택한 색상: "
+        f"**{selected_color_name}** "
+        f"· 발견된 Highlight "
+        f"**{selected_count:,}개**"
+    )
+
+else:
+
+    st.warning(
+        "PDF에서 색상 정보를 읽을 수 있는 Highlight를 찾지 못했습니다."
+    )
+
+    st.stop()
+
+
+# =========================================================
+# 기본 문서 정보
+# =========================================================
+
+c1, c2, c3 = st.columns(3)
+
+with c1:
+
+    st.metric(
+        "페이지",
+        f"{page_count:,}"
+    )
+
+with c2:
+
+    st.metric(
+        "파일 크기",
+        f"{file_size_mb:.2f} MB"
+    )
+
+with c3:
+
+    st.metric(
+        "선택 색상",
+        selected_color_name
+    )
+
+
+# =========================================================
+# 분석 시작
+# =========================================================
+
+st.markdown("")
+
+if st.button(
+    "분석 시작",
+    type="primary",
+    use_container_width=True
+):
+
+    progress = st.progress(
+        0,
+        text="문서 구조를 확인하는 중..."
+    )
+
+    try:
+
+        progress.progress(
+            25,
+            text="Highlight annotation을 찾는 중..."
+        )
+
+        (
+            results,
+            annotation_counts,
+            discovered_colors_after,
+            total_highlights,
+            color_matched_highlights,
+        ) = analyze_pdf(
+            pdf_bytes,
+            selected_color
+        )
+
+        progress.progress(
+            70,
+            text="표시된 단어와 문장을 정리하는 중..."
+        )
+
+        unique_results = (
+            remove_duplicates(
+                results
+            )
+        )
+
+        progress.progress(
+            100,
+            text="분석 완료"
+        )
+
+        st.session_state["results"] = (
+            unique_results
+        )
+
+        st.session_state["annotation_counts"] = (
+            annotation_counts
+        )
+
+        st.session_state["total_highlights"] = (
+            total_highlights
+        )
+
+        st.session_state["color_matched_highlights"] = (
+            color_matched_highlights
+        )
+
+        st.session_state["selected_color_name"] = (
+            selected_color_name
+        )
+
+    except Exception as error:
+
+        st.error(
+            f"분석 중 오류가 발생했습니다.\n\n{error}"
+        )
+
+        st.stop()
+
+
+# =========================================================
+# 결과
 # =========================================================
 
 if "results" in st.session_state:
 
-    results = (
-        st.session_state.results
+    results = st.session_state["results"]
+
+    annotation_counts = (
+        st.session_state["annotation_counts"]
     )
 
-    total = (
-        st.session_state.total
+    total_highlights = (
+        st.session_state["total_highlights"]
     )
 
-    st.divider()
-
-    st.subheader(
-        "📊 분석 결과"
+    color_matched_highlights = (
+        st.session_state[
+            "color_matched_highlights"
+        ]
     )
 
-    col1, col2, col3 = st.columns(3)
+    selected_color_name = (
+        st.session_state[
+            "selected_color_name"
+        ]
+    )
 
-    with col1:
+    sentence_count = sum(
+        1
+        for item in results
+        if item["sentence"]
+    )
+
+    highlight_only_count = (
+        len(results)
+        - sentence_count
+    )
+
+
+    st.html("""
+    <div class="result-header">
+
+        <div class="result-title">
+            추출 결과
+        </div>
+
+        <div class="result-subtitle">
+            선택한 색상의 Highlight만 분석되었습니다.
+        </div>
+
+    </div>
+    """)
+
+
+    # =====================================================
+    # 통계
+    # =====================================================
+
+    c1, c2, c3, c4 = st.columns(4)
+
+    with c1:
 
         st.metric(
             "전체 Highlight",
-            total
+            f"{total_highlights:,}"
         )
 
-    with col2:
+    with c2:
+
+        st.metric(
+            "선택 색상",
+            f"{color_matched_highlights:,}"
+        )
+
+    with c3:
 
         st.metric(
             "중복 제거 후",
-            len(results)
+            f"{len(results):,}"
         )
 
-    with col3:
+    with c4:
 
         st.metric(
-            "문장 없음",
-            sum(
-                1
-                for x in results
-                if not x["sentence"]
-            )
+            "문장 연결",
+            f"{sentence_count:,}"
         )
 
-    st.divider()
 
-    st.subheader(
-        "🔍 추출 결과"
-    )
+    st.markdown("")
 
-    for i, item in enumerate(
+
+    # =====================================================
+    # 결과 목록
+    # =====================================================
+
+    for index, item in enumerate(
         results,
         start=1
     ):
 
         title = (
-            f"{i}. "
-            f"{item['highlight']} "
-            f"(p.{item['page']})"
+            f"{index:04d}   "
+            f"p.{item['page']}   "
+            f"{item['highlight']}"
         )
 
         with st.expander(title):
 
-            st.write(
-                f"**Highlight:** "
-                f"{item['highlight']}"
+            st.markdown(
+                "**표시된 단어 / 구문**"
+            )
+
+            st.code(
+                item["highlight"],
+                language=None
             )
 
             if item["sentence"]:
 
+                st.markdown(
+                    "**해당 문장**"
+                )
+
                 st.write(
-                    f"**해당 문장:** "
-                    f"{item['sentence']}"
+                    item["sentence"]
                 )
 
             else:
 
-                st.info(
-                    "문장이 아닌 Highlight로 "
-                    "판단되어 Highlight만 저장했습니다."
+                st.caption(
+                    "문장으로 확정하지 않고 "
+                    "표시된 단어/구문만 보존했습니다."
                 )
+
 
     # =====================================================
     # 다운로드
     # =====================================================
 
-    st.divider()
+    st.markdown(
+        "#### 데이터 내보내기"
+    )
 
-    st.subheader(
-        "📥 결과 다운로드"
+    st.caption(
+        "추출된 자료를 AI 분석용 파일로 저장합니다."
     )
 
     ai_text = create_ai_text(
         results
     )
 
-    quizlet_text = (
-        create_quizlet_candidate(
+    quizlet_template = (
+        create_quizlet_template(
             results
         )
     )
 
-    csv_text = create_csv(
-        results
-    )
+    d1, d2 = st.columns(2)
 
-    col1, col2, col3 = st.columns(3)
-
-    with col1:
+    with d1:
 
         st.download_button(
-            "🤖 AI 분석용 TXT",
-            ai_text,
-            "AI_분석용_어휘자료.txt",
-            "text/plain"
+            label="AI 분석용 TXT",
+            data=ai_text.encode(
+                "utf-8"
+            ),
+            file_name="ORBIT_AI_분석자료.txt",
+            mime="text/plain",
+            use_container_width=True
         )
 
-    with col2:
+    with d2:
 
         st.download_button(
-            "📚 Quizlet 후보 TXT",
-            quizlet_text,
-            "Quizlet_후보.txt",
-            "text/plain"
+            label="Quizlet 템플릿",
+            data=quizlet_template.encode(
+                "utf-8"
+            ),
+            file_name="ORBIT_Quizlet_템플릿.txt",
+            mime="text/plain",
+            use_container_width=True
         )
 
-    with col3:
 
-        st.download_button(
-            "📊 CSV",
-            csv_text,
-            "어휘_분석결과.csv",
-            "text/csv"
+    # =====================================================
+    # 진단
+    # =====================================================
+
+    with st.expander(
+        "PDF 주석 진단 정보"
+    ):
+
+        st.caption(
+            "Highlight 이외의 주석은 실제 추출 대상에서 제외됩니다."
         )
+
+        for name, count in annotation_counts.items():
+
+            st.write(
+                f"{name}  ·  {count:,}개"
+            )
+
+
+    # =====================================================
+    # AI 미리보기
+    # =====================================================
+
+    with st.expander(
+        "AI 분석용 데이터 미리보기"
+    ):
+
+        st.text_area(
+            "AI 분석 자료",
+            value=ai_text,
+            height=420,
+            label_visibility="collapsed"
+        )
+
+
+# =========================================================
+# FOOTER
+# =========================================================
+
+st.html("""
+<div class="footer">
+    ORBIT / INTELLIGENCE · PDF ANNOTATION EXTRACTION SYSTEM
+</div>
+""")
