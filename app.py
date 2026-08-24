@@ -22,7 +22,7 @@ st.set_page_config(
 )
 
 # AI 관련 설정
-AI_MODEL = "gemini-2.5-flash"
+AI_MODEL = "gemini-3.6-flash"
 AI_BATCH_SIZE = 40
 AI_DELAY_SECONDS = 6
 
@@ -964,7 +964,6 @@ def analyze_with_gemini(
             model=AI_MODEL,
             contents=prompt,
             config=types.GenerateContentConfig(
-                temperature=0.1,
                 response_mime_type="application/json",
             ),
         )
